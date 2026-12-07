@@ -1,0 +1,20 @@
+# Firebase credentials and secrets
+**/firebase-service-account.json
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+
+# Python
+**/venv/
+**/__pycache__/
+**/*.pyc
+**/.pytest_cache/
+
+# Node.js
+**/node_modules/
+
+# IDE and OS
+.vscode/
+.idea/
+.DS_Store

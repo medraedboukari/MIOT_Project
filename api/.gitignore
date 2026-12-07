@@ -1,0 +1,9 @@
+# Firebase credentials
+firebase-service-account.json
+*.json
+
+# Python environment
+venv/
+__pycache__/
+*.pyc
+.env

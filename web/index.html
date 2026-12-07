@@ -1,0 +1,347 @@
+
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MIoT - Smart Greenhouse</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <style>
+        * { box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+            background: #f1f5f9;
+            color: #1e293b;
+        }
+
+        header {
+            background: #14532d;
+            color: white;
+            padding: 22px 35px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        header h1 { margin: 0; font-size: 23px; }
+        header p { margin: 6px 0 0; color: #bbf7d0; }
+
+        main {
+            max-width: 1250px;
+            margin: 30px auto;
+            padding: 0 20px;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 18px;
+            margin-bottom: 25px;
+        }
+
+        .card {
+            background: white;
+            border-radius: 12px;
+            padding: 22px;
+            box-shadow: 0 2px 8px #0000000c;
+        }
+
+        .metric-label { color: #64748b; font-size: 14px; }
+        .metric-value { font-size: 30px; font-weight: bold; margin-top: 12px; }
+        .metric-unit { font-size: 15px; color: #64748b; }
+
+        h2 { font-size: 19px; margin-top: 0; }
+
+        .chart-container { height: 300px; }
+
+        .actuators {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 15px;
+        }
+
+        button {
+            border: 0;
+            border-radius: 8px;
+            padding: 12px 20px;
+            cursor: pointer;
+            font-weight: bold;
+            background: #15803d;
+            color: white;
+        }
+
+        button.off { background: #64748b; }
+
+        .status { font-weight: bold; margin: 12px 0; }
+
+        input {
+            width: 100%;
+            padding: 9px;
+            margin: 8px 0 15px;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+        }
+
+        .connection { font-size: 13px; color: #bbf7d0; }
+
+        @media(max-width: 600px) {
+            header { padding: 18px; }
+            main { margin-top: 18px; }
+        }
+    </style>
+</head>
+
+<body>
+
+<header>
+    <div>
+        <h1>🌱 MIoT Smart Greenhouse</h1>
+        <p>IoT Monitoring & Control System</p>
+    </div>
+    <div class="connection" id="connection">Connecting...</div>
+</header>
+
+<main>
+
+    <h2>Environmental Monitoring</h2>
+
+    <section class="grid">
+        <div class="card">
+            <div class="metric-label">Temperature</div>
+            <div class="metric-value" id="temp">-- <span class="metric-unit">°C</span></div>
+        </div>
+
+        <div class="card">
+            <div class="metric-label">Air Humidity</div>
+            <div class="metric-value" id="humidity">-- <span class="metric-unit">%</span></div>
+        </div>
+
+        <div class="card">
+            <div class="metric-label">Water Temperature</div>
+            <div class="metric-value" id="waterTemp">-- <span class="metric-unit">°C</span></div>
+        </div>
+
+        <div class="card">
+            <div class="metric-label">Luminosity</div>
+            <div class="metric-value" id="lum">-- <span class="metric-unit">lux (raw)</span></div>
+        </div>
+    </section>
+
+    <section class="card" style="margin-bottom:25px">
+        <h2>Temperature History</h2>
+        <div class="chart-container">
+            <canvas id="temperatureChart"></canvas>
+        </div>
+    </section>
+
+    <section class="card" style="margin-bottom:25px">
+        <h2>Humidity History</h2>
+        <div class="chart-container">
+            <canvas id="humidityChart"></canvas>
+        </div>
+    </section>
+
+    <section class="card" style="margin-bottom:25px">
+        <h2>Actuator Control</h2>
+        <div class="actuators">
+            <div>
+                <h3>Fan</h3>
+                <div class="status" id="fanStatus">OFF</div>
+                <button onclick="toggleActuator('fan')">Toggle Fan</button>
+            </div>
+
+            <div>
+                <h3>Lamp</h3>
+                <div class="status" id="lampStatus">OFF</div>
+                <button onclick="toggleActuator('lamp')">Toggle Lamp</button>
+            </div>
+
+            <div>
+                <h3>Pump</h3>
+                <div class="status" id="pumpStatus">OFF</div>
+                <button onclick="toggleActuator('pump')">Toggle Pump</button>
+            </div>
+        </div>
+    </section>
+
+    <section class="card">
+        <h2>Threshold Configuration</h2>
+
+        <label>Temperature threshold (°C)</label>
+        <input type="number" id="tempThreshold" value="30">
+
+        <label>Luminosity threshold</label>
+        <input type="number" id="lumThreshold" value="500">
+
+        <label>Soil humidity threshold (%)</label>
+        <input type="number" id="soilThreshold" value="30">
+
+        <button onclick="saveThresholds()">Save Thresholds</button>
+        <p id="thresholdMessage"></p>
+    </section>
+
+</main>
+
+<script>
+const API = "http://127.0.0.1:8000";
+
+let commands = { fan: 0, lamp: 0, pump: 0 };
+
+const labels = [];
+const temperatures = [];
+const humidities = [];
+
+const temperatureChart = new Chart(
+    document.getElementById("temperatureChart"), {
+        type: "line",
+        data: {
+            labels,
+            datasets: [{
+                label: "Temperature (°C)",
+                data: temperatures,
+                borderColor: "#16a34a",
+                tension: 0.3
+            }]
+        },
+        options: { responsive: true, maintainAspectRatio: false }
+    }
+);
+
+const humidityChart = new Chart(
+    document.getElementById("humidityChart"), {
+        type: "line",
+        data: {
+            labels,
+            datasets: [{
+                label: "Humidity (%)",
+                data: humidities,
+                borderColor: "#2563eb",
+                tension: 0.3
+            }]
+        },
+        options: { responsive: true, maintainAspectRatio: false }
+    }
+);
+
+async function loadMeasurements() {
+    try {
+        const response = await fetch(`${API}/data?limit=50`);
+        if (!response.ok) throw new Error("API error");
+
+        const result = await response.json();
+        const measurements = result.measurements || [];
+
+        if (!measurements.length) return;
+
+        const latest = measurements[measurements.length - 1];
+
+        document.getElementById("temp").innerHTML =
+            `${latest.temp} <span class="metric-unit">°C</span>`;
+
+        document.getElementById("humidity").innerHTML =
+            `${latest.humidity} <span class="metric-unit">%</span>`;
+
+        document.getElementById("waterTemp").innerHTML =
+            `${latest.waterTemp} <span class="metric-unit">°C</span>`;
+
+        document.getElementById("lum").innerHTML =
+            `${latest.lum} <span class="metric-unit">raw</span>`;
+
+        labels.length = 0;
+        temperatures.length = 0;
+        humidities.length = 0;
+
+        measurements.forEach(item => {
+            labels.push(new Date(item.timestamp).toLocaleTimeString());
+            temperatures.push(item.temp);
+            humidities.push(item.humidity);
+        });
+
+        temperatureChart.update();
+        humidityChart.update();
+
+        document.getElementById("connection").textContent =
+            "● API Connected";
+
+    } catch (error) {
+        document.getElementById("connection").textContent =
+            "● API Disconnected";
+        console.error(error);
+    }
+}
+
+async function toggleActuator(name) {
+    commands[name] = commands[name] ? 0 : 1;
+
+    try {
+        const response = await fetch(`${API}/command`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(commands)
+        });
+
+        if (!response.ok) throw new Error("Command failed");
+
+        updateActuatorStatus();
+    } catch (error) {
+        alert("Unable to send command: " + error.message);
+        commands[name] = commands[name] ? 0 : 1;
+    }
+}
+
+function updateActuatorStatus() {
+    ["fan", "lamp", "pump"].forEach(name => {
+        document.getElementById(name + "Status").textContent =
+            commands[name] ? "ON" : "OFF";
+    });
+}
+
+async function saveThresholds() {
+    const thresholds = {
+        temp: Number(document.getElementById("tempThreshold").value),
+        lum: Number(document.getElementById("lumThreshold").value),
+        soil: Number(document.getElementById("soilThreshold").value)
+    };
+
+    try {
+        const response = await fetch(`${API}/thresholds`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(thresholds)
+        });
+
+        if (!response.ok) throw new Error("Update failed");
+
+        document.getElementById("thresholdMessage").textContent =
+            "Thresholds saved successfully!";
+    } catch (error) {
+        document.getElementById("thresholdMessage").textContent =
+            "Error: " + error.message;
+    }
+}
+
+async function loadThresholds() {
+    try {
+        const response = await fetch(`${API}/thresholds`);
+        if (!response.ok) throw new Error("Unable to load thresholds");
+
+        const data = await response.json();
+
+        document.getElementById("tempThreshold").value = data.temp;
+        document.getElementById("lumThreshold").value = data.lum;
+        document.getElementById("soilThreshold").value = data.soil;
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+loadMeasurements();
+loadThresholds();
+setInterval(loadMeasurements, 5000);
+</script>
+
+</body>
+</html>
